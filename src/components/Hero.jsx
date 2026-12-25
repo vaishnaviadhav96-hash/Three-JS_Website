@@ -1,69 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import Image from "next/image";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import BookNowModal from "./BookNowModal";
+
+const ThreeHeroCanvas = dynamic(() => import("./ThreeHeroCanvas"), {
+  ssr: false,
+});
 
 gsap.registerPlugin(ScrollTrigger);
 
-const formatCounter = (value, total) => {
-  const width = Math.max(2, String(total).length);
-  return String(value).padStart(width, "0");
-};
-
-// Draw an image onto canvas with CSS object-fit: cover math (zero distortion)
-function drawCoverImage(ctx, img, width, height, alpha = 1) {
-  if (!img || !img.complete || img.naturalWidth === 0) return;
-
-  const imgRatio = img.naturalWidth / img.naturalHeight;
-  const canvasRatio = width / height;
-
-  let drawWidth = width;
-  let drawHeight = height;
-  let offsetX = 0;
-  let offsetY = 0;
-
-  if (canvasRatio > imgRatio) {
-    drawWidth = width;
-    drawHeight = width / imgRatio;
-    offsetY = (height - drawHeight) / 2;
-  } else {
-    drawHeight = height;
-    drawWidth = height * imgRatio;
-    offsetX = (width - drawWidth) / 2;
-  }
-
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(img, offsetX, offsetY, drawWidth, drawHeight);
-  ctx.globalAlpha = 1;
-}
-
-// Find the closest already-loaded frame so the canvas never flashes blank
-function getNearestLoadedImage(images, index) {
-  if (images[index]?.complete && images[index]?.naturalWidth > 0) {
-    return images[index];
-  }
-  const maxOffset = Math.max(index, images.length - 1 - index);
-  for (let delta = 1; delta <= maxOffset; delta += 1) {
-    const prev = index - delta;
-    if (prev >= 0 && images[prev]?.complete && images[prev]?.naturalWidth > 0) {
-      return images[prev];
-    }
-    const next = index + delta;
-    if (
-      next < images.length &&
-      images[next]?.complete &&
-      images[next]?.naturalWidth > 0
-    ) {
-      return images[next];
-    }
-  }
-  return null;
-}
-
 /**
- * Continuous 3D scroll-controlled canvas sequence player across all three
- * Mahal folders (Frames 1 -> frames -> frames3), synced with Lenis + GSAP ScrollTrigger.
+ * Continuous Three.js + GSAP ScrollTrigger hero experience across all three
+ * Mahal folders (Frames 1 -> frames -> frames3), synced with Lenis smooth scrolling.
  *
  * @param {{
  *   frames?: Array<{ src: string, alt: string, folder: string, sequence: string, fileName: string }>,
@@ -75,13 +27,9 @@ function getNearestLoadedImage(images, index) {
 export default function Hero({
   frames = [],
   folderCounts = {},
-  totalDiscovered = 0,
-  folderCount = 0,
 }) {
   const heroRef = useRef(null);
-  const stageTiltRef = useRef(null);
   const canvasWrapRef = useRef(null);
-  const canvasRef = useRef(null);
   const introRef = useRef(null);
   const progressBarRef = useRef(null);
   const scrollHintRef = useRef(null);
@@ -89,41 +37,27 @@ export default function Hero({
   const imagesRef = useRef([]);
   const targetFrameRef = useRef(0);
   const currentFrameRef = useRef(0);
-  const lastDrawnFrameRef = useRef(-1);
   const activeIndexRef = useRef(0);
   const reportLoggedRef = useRef(false);
 
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [loadedRatio, setLoadedRatio] = useState(0);
-
   const totalFrames = frames.length;
-  const activeFrame = frames[activeIndex] ?? null;
+  const [bookOpen, setBookOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Compute exact folder segment widths for the bottom progress rail
-  const segments = useMemo(() => {
-    if (totalFrames === 0) return [];
-    const grouped = [];
-    let current = null;
+  // Toggle warm smoked-obsidian navbar background as soon as user starts scrolling
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 24);
+    };
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
-    frames.forEach((frame, index) => {
-      if (!current || current.folder !== frame.folder) {
-        current = {
-          folder: frame.folder,
-          sequence: frame.sequence,
-          start: index,
-          count: 1,
-        };
-        grouped.push(current);
-      } else {
-        current.count += 1;
-      }
-    });
-
-    return grouped.map((seg) => ({
-      ...seg,
-      widthPercent: (seg.count / totalFrames) * 100,
-    }));
-  }, [frames, totalFrames]);
+  const handleActiveIndexChange = useCallback((nextIndex) => {
+    activeIndexRef.current = nextIndex;
+  }, []);
 
   // Development console report confirming all three folders are ordered continuously
   useEffect(() => {
@@ -157,19 +91,6 @@ export default function Hero({
     const images = new Array(totalFrames);
     imagesRef.current = images;
 
-    let loadedCount = 0;
-    let lastReportedPct = -1;
-
-    const reportLoaded = () => {
-      if (cancelled) return;
-      loadedCount += 1;
-      const pct = Math.round((loadedCount / totalFrames) * 100);
-      if (pct === 100 || pct - lastReportedPct >= 5) {
-        lastReportedPct = pct;
-        setLoadedRatio(loadedCount / totalFrames);
-      }
-    };
-
     const loadSingleFrame = (index) =>
       new Promise((resolve) => {
         if (cancelled || loadedFlags[index]) {
@@ -183,16 +104,8 @@ export default function Hero({
         img.src = frames[index].src;
         images[index] = img;
 
-        const finish = () => {
-          reportLoaded();
-          if (index === 0 || Math.abs(index - activeIndexRef.current) <= 1) {
-            lastDrawnFrameRef.current = -1;
-          }
-          resolve();
-        };
-
-        img.onload = finish;
-        img.onerror = finish;
+        img.onload = () => resolve();
+        img.onerror = () => resolve();
       });
 
     // Prioritize frame 0 first, then preload remaining frames sequentially in parallel batches
@@ -220,96 +133,19 @@ export default function Hero({
     };
   }, [frames, totalFrames]);
 
-  // High-DPI canvas sizing, continuous lerp rendering, GSAP ScrollTrigger pinning, and 3D depth motion
+  // GSAP ScrollTrigger pinning + opening typography animations driving Three.js scroll target
   useEffect(() => {
     const hero = heroRef.current;
-    const canvas = canvasRef.current;
     const canvasWrap = canvasWrapRef.current;
-    if (!hero || !canvas || !canvasWrap || totalFrames === 0) return undefined;
-
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) return undefined;
+    if (!hero || !canvasWrap || totalFrames === 0) return undefined;
 
     const introEl = introRef.current;
     const progressEl = progressBarRef.current;
     const scrollHintEl = scrollHintRef.current;
     const totalTransitions = Math.max(totalFrames - 1, 1);
 
-    const resizeCanvas = () => {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-      canvas.width = Math.max(1, Math.round(rect.width * dpr));
-      canvas.height = Math.max(1, Math.round(rect.height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      lastDrawnFrameRef.current = -1;
-    };
-
-    resizeCanvas();
-    window.addEventListener("resize", resizeCanvas);
-
-    // Smooth continuous canvas render tick synced with GSAP ticker (same RAF loop as Lenis)
-    const renderFrame = () => {
-      const target = targetFrameRef.current;
-      const current = currentFrameRef.current;
-      const diff = target - current;
-
-      // Smooth inertial interpolation between frames
-      const nextValue = Math.abs(diff) < 0.0015 ? target : current + diff * 0.14;
-      currentFrameRef.current = nextValue;
-
-      const roundedIndex = Math.max(
-        0,
-        Math.min(totalFrames - 1, Math.round(nextValue))
-      );
-
-      if (roundedIndex !== activeIndexRef.current) {
-        activeIndexRef.current = roundedIndex;
-        setActiveIndex(roundedIndex);
-      }
-
-      // Redraw only when the fractional frame position meaningfully shifts
-      if (Math.abs(nextValue - lastDrawnFrameRef.current) < 0.002) {
-        return;
-      }
-      lastDrawnFrameRef.current = nextValue;
-
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-
-      const images = imagesRef.current;
-      const baseIndex = Math.max(
-        0,
-        Math.min(totalFrames - 1, Math.floor(nextValue))
-      );
-      const nextIndex = Math.min(totalFrames - 1, baseIndex + 1);
-      const fraction = nextValue - baseIndex;
-
-      ctx.fillStyle = "#0B0907";
-      ctx.fillRect(0, 0, rect.width, rect.height);
-
-      const baseImg = getNearestLoadedImage(images, baseIndex);
-      const nextImg = images[nextIndex];
-
-      if (baseImg) {
-        drawCoverImage(ctx, baseImg, rect.width, rect.height, 1);
-      }
-
-      // Subtle continuous cross-blend between neighboring frames (and across folder seams)
-      if (
-        nextIndex !== baseIndex &&
-        fraction > 0.01 &&
-        nextImg?.complete &&
-        nextImg?.naturalWidth > 0
-      ) {
-        drawCoverImage(ctx, nextImg, rect.width, rect.height, fraction);
-      }
-    };
-
-    gsap.ticker.add(renderFrame);
-
     const mm = gsap.matchMedia();
 
-    // Opening editorial entrance
     const introCtx = gsap.context(() => {
       const reduced = window.matchMedia(
         "(prefers-reduced-motion: reduce)"
@@ -318,61 +154,89 @@ export default function Hero({
       if (reduced) {
         gsap.set(
           [
-            "[data-hero-eyebrow]",
+            "[data-hero-logo]",
             "[data-hero-line]",
             "[data-hero-rule]",
             "[data-hero-subtitle]",
             "[data-hero-scroll]",
           ],
-          { opacity: 1, y: 0, yPercent: 0, scaleX: 1 }
+          { opacity: 1, y: 0, yPercent: 0, scale: 1, scaleX: 1 }
         );
         return;
       }
 
       gsap.fromTo(
         canvasWrap,
-        { scale: 1.07, opacity: 0.7 },
-        { scale: 1, opacity: 1, duration: 1.6, ease: "power3.out" }
+        { scale: 1.03, opacity: 1 },
+        { scale: 1, opacity: 1, duration: 1.4, ease: "power3.out" }
       );
 
-      const entrance = gsap.timeline({
-        defaults: { ease: "power4.out" },
-        delay: 0.12,
-      });
-
-      entrance
-        .fromTo(
-          "[data-hero-eyebrow]",
-          { opacity: 0, y: 14 },
-          { opacity: 1, y: 0, duration: 0.8 }
-        )
-        .fromTo(
+      const playIntroEntrance = () => {
+        gsap.killTweensOf([
+          "[data-hero-logo]",
           "[data-hero-line]",
-          { yPercent: 112, opacity: 0 },
-          { yPercent: 0, opacity: 1, duration: 1.1, stagger: 0.12 },
-          "-=0.45"
-        )
-        .fromTo(
           "[data-hero-rule]",
-          { scaleX: 0 },
-          { scaleX: 1, duration: 0.85, ease: "power3.inOut" },
-          "-=0.65"
-        )
-        .fromTo(
           "[data-hero-subtitle]",
-          { opacity: 0, y: 16 },
-          { opacity: 1, y: 0, duration: 0.9 },
-          "-=0.55"
-        )
-        .fromTo(
           "[data-hero-scroll]",
-          { opacity: 0, y: 10 },
-          { opacity: 1, y: 0, duration: 0.75 },
-          "-=0.45"
-        );
+        ]);
+
+        const entrance = gsap.timeline({
+          defaults: { ease: "power4.out" },
+          delay: 0.08,
+        });
+
+        entrance
+          .fromTo(
+            "[data-hero-logo]",
+            { opacity: 0, y: 18, scale: 0.94 },
+            { opacity: 1, y: 0, scale: 1, duration: 0.95 }
+          )
+          .fromTo(
+            "[data-hero-line]",
+            { yPercent: 112, opacity: 0 },
+            { yPercent: 0, opacity: 1, duration: 1.0, stagger: 0.12 },
+            "-=0.55"
+          )
+          .fromTo(
+            "[data-hero-rule]",
+            { scaleX: 0 },
+            { scaleX: 1, duration: 0.8, ease: "power3.inOut" },
+            "-=0.6"
+          )
+          .fromTo(
+            "[data-hero-subtitle]",
+            { opacity: 0, y: 16 },
+            { opacity: 1, y: 0, duration: 0.85 },
+            "-=0.5"
+          )
+          .fromTo(
+            "[data-hero-scroll]",
+            { opacity: 0, y: 10 },
+            { opacity: 1, y: 0, duration: 0.7 },
+            "-=0.45"
+          );
+      };
+
+      playIntroEntrance();
+
+      // Replay the crisp Hero entrance whenever returning back to the first page
+      let wasScrolledAway = false;
+      const onScrollReplay = () => {
+        if (window.scrollY > window.innerHeight * 0.65) {
+          wasScrolledAway = true;
+        } else if (wasScrolledAway && window.scrollY <= 12) {
+          wasScrolledAway = false;
+          playIntroEntrance();
+        }
+      };
+
+      window.addEventListener("scroll", onScrollReplay, { passive: true });
+      return () => {
+        window.removeEventListener("scroll", onScrollReplay);
+      };
     }, hero);
 
-    const buildScrollTimeline = ({ scrollDistance, scrub, reducedMotion }) => {
+    const buildScrollTimeline = ({ scrub = 1.0, reducedMotion }) => {
       if (progressEl) {
         gsap.set(progressEl, {
           scaleX: 1 / totalFrames,
@@ -385,7 +249,8 @@ export default function Hero({
         scrollTrigger: {
           trigger: hero,
           start: "top top",
-          end: () => `+=${scrollDistance}`,
+          // 2 viewport heights pinned + 1 viewport height to exit = 3 total scrolls to The Journey
+          end: () => `+=${Math.round(window.innerHeight * 2)}`,
           pin: true,
           anticipatePin: 1,
           scrub: reducedMotion ? 0.2 : scrub,
@@ -396,7 +261,6 @@ export default function Hero({
         },
       });
 
-      // Gently recede opening headline as user glides into the continuous 3D sequence
       if (introEl) {
         tl.to(
           introEl,
@@ -424,22 +288,6 @@ export default function Hero({
         );
       }
 
-      // Subtle continuous 3D camera breathing across all three folder sequences
-      if (!reducedMotion) {
-        tl.to(
-          canvasWrap,
-          {
-            keyframes: [
-              { scale: 1.03, rotationY: 1.4, rotationX: -0.6, duration: 0.33 },
-              { scale: 1.05, rotationY: -1.4, rotationX: 0.7, duration: 0.34 },
-              { scale: 1.02, rotationY: 0, rotationX: 0, duration: 0.33 },
-            ],
-            ease: "sine.inOut",
-          },
-          0
-        );
-      }
-
       // Progress bar spanning all 512 frames across Frames 1 -> frames -> frames3
       if (progressEl) {
         tl.to(
@@ -459,35 +307,32 @@ export default function Hero({
       };
     };
 
-    // Desktop: silky, unhurried fly-through across all 3 sequences (~10,200px total)
+    // Desktop: 3 scrolls to The Journey across all 512 frames
     mm.add(
       "(min-width: 1024px) and (prefers-reduced-motion: no-preference)",
       () =>
         buildScrollTimeline({
-          scrollDistance: Math.max(totalTransitions * 20, 4800),
-          scrub: 0.75,
+          scrub: 1.0,
           reducedMotion: false,
         })
     );
 
-    // Tablet
+    // Tablet: 3 scrolls to The Journey
     mm.add(
       "(min-width: 768px) and (max-width: 1023px) and (prefers-reduced-motion: no-preference)",
       () =>
         buildScrollTimeline({
-          scrollDistance: Math.max(totalTransitions * 17, 4000),
-          scrub: 0.65,
+          scrub: 0.9,
           reducedMotion: false,
         })
     );
 
-    // Mobile: lighter scroll distance for effortless continuous touch scrubbing
+    // Mobile: 3 scrolls to The Journey
     mm.add(
       "(max-width: 767px) and (prefers-reduced-motion: no-preference)",
       () =>
         buildScrollTimeline({
-          scrollDistance: Math.max(totalTransitions * 13, 3200),
-          scrub: 0.5,
+          scrub: 0.8,
           reducedMotion: false,
         })
     );
@@ -495,60 +340,16 @@ export default function Hero({
     // Reduced motion
     mm.add("(prefers-reduced-motion: reduce)", () =>
       buildScrollTimeline({
-        scrollDistance: Math.max(totalTransitions * 12, 2600),
         scrub: 0.2,
         reducedMotion: true,
       })
     );
 
     return () => {
-      window.removeEventListener("resize", resizeCanvas);
-      gsap.ticker.remove(renderFrame);
       mm.revert();
       introCtx.revert();
     };
   }, [totalFrames]);
-
-  // Subtle pointer-reactive 3D stage tilt (isolated from ScrollTrigger tweens)
-  useEffect(() => {
-    const tiltEl = stageTiltRef.current;
-    if (!tiltEl) return undefined;
-
-    const prefersReducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-    const isFinePointer = window.matchMedia("(pointer: fine)").matches;
-    if (prefersReducedMotion || !isFinePointer) return undefined;
-
-    const rotateYTo = gsap.quickTo(tiltEl, "rotationY", {
-      duration: 0.9,
-      ease: "power3.out",
-    });
-    const rotateXTo = gsap.quickTo(tiltEl, "rotationX", {
-      duration: 0.9,
-      ease: "power3.out",
-    });
-
-    const handleMove = (event) => {
-      const nx = (event.clientX / window.innerWidth) * 2 - 1;
-      const ny = (event.clientY / window.innerHeight) * 2 - 1;
-      rotateYTo(nx * 2.2);
-      rotateXTo(-ny * 1.6);
-    };
-
-    const handleLeave = () => {
-      rotateYTo(0);
-      rotateXTo(0);
-    };
-
-    window.addEventListener("pointermove", handleMove, { passive: true });
-    window.addEventListener("pointerleave", handleLeave);
-
-    return () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerleave", handleLeave);
-    };
-  }, []);
 
   if (totalFrames === 0) {
     return (
@@ -561,41 +362,123 @@ export default function Hero({
   }
 
   return (
-    <section
-      id="hero"
-      ref={heroRef}
-      aria-label="3D architectural hero showcase"
-      className="relative h-[100svh] min-h-[600px] w-full overflow-hidden bg-[#0B0907] text-[#F5F1EB] select-none"
-    >
-      {/* Minimal Architectural Navigation Bar */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-40">
+    <>
+      {/* Sticky Architectural Navigation Bar (Transparent at top -> Smoked Dark Glass on scroll) */}
+      <header
+        className={`fixed inset-x-0 top-0 z-50 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          scrolled
+            ? "border-b border-[#C8B28E]/18 bg-[#221E1B]/88 py-3.5 shadow-[0_8px_32px_rgba(0,0,0,0.3)] backdrop-blur-md md:py-4"
+            : "border-b border-transparent bg-transparent py-5 md:py-7"
+        }`}
+      >
         <nav
           aria-label="Hero header"
-          className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-6 py-6 sm:px-10 md:py-8 lg:px-16"
+          className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-4 px-6 sm:px-10 lg:px-16"
         >
-          <span className="pointer-events-auto inline-flex items-baseline text-[#F5F1EB]">
-            <span className="font-serif text-[1.15rem] font-light tracking-[0.28em] uppercase sm:text-[1.35rem]">
-              MAHAL
-            </span>
-            <span
-              aria-hidden="true"
-              className="ml-0.5 text-[1.35rem] leading-none text-[#C8B28E]"
-            >
-              .
-            </span>
-          </span>
+          {/* Silver MAHAL Crest Logo */}
+          <a
+            href="#hero"
+            aria-label="MAHAL Home"
+            className="inline-flex shrink-0 items-center transition-opacity duration-300 hover:opacity-85"
+          >
+            <Image
+              src="/images/mahal-logo-silver.png"
+              alt="MAHAL crest"
+              width={72}
+              height={48}
+              priority
+              className={`w-auto object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)] transition-all duration-500 ${
+                scrolled ? "h-8 sm:h-9" : "h-9 sm:h-11"
+              }`}
+            />
+          </a>
 
-          <div className="flex items-center gap-5 text-[10px] font-light tracking-[0.26em] text-[#F5F1EB]/70 uppercase sm:gap-8 sm:text-[11px]">
-            <span className="hidden sm:inline">
-              {folderCount} Archives &nbsp;&middot;&nbsp;{" "}
-              {totalDiscovered || totalFrames} Plates
-            </span>
-            <span className="text-[#C8B28E]">
-              {activeFrame?.sequence ?? "Sequence I"}
-            </span>
+          {/* Navigation Options */}
+          <ul className="hidden items-center gap-7 text-[10px] font-light tracking-[0.22em] text-[#F5F1EB]/88 uppercase md:flex lg:gap-11 lg:text-[11px] lg:tracking-[0.24em]">
+            {[
+              { label: "The Journey", href: "#the-journey" },
+              { label: "Our Legacy", href: "#our-legacy" },
+              { label: "Visual Chronicles", href: "#visual-chronicles" },
+            ].map((item) => (
+              <li key={item.href}>
+                <a
+                  href={item.href}
+                  className="group relative inline-block whitespace-nowrap py-1 transition-colors duration-300 hover:text-[#F5F1EB]"
+                >
+                  <span>{item.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left scale-x-0 bg-[#C8B28E]/90 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-100"
+                  />
+                </a>
+              </li>
+            ))}
+          </ul>
+
+          {/* Right Controls: Book Now + Mobile Menu Toggle */}
+          <div className="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setBookOpen(true);
+              }}
+              className="inline-flex shrink-0 items-center justify-center border border-[#C8B28E]/70 bg-[#3B3022]/55 px-3.5 py-2 text-[9px] font-light tracking-[0.22em] text-[#E6CFA8] uppercase backdrop-blur-sm transition-all duration-300 hover:border-[#E6CFA8] hover:bg-[#C8B28E]/25 hover:text-[#F5F1EB] sm:px-6 sm:py-2.5 sm:text-[10px] sm:tracking-[0.26em]"
+            >
+              Book Now
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              className="flex h-9 w-9 flex-col items-center justify-center gap-1.5 text-[#F5F1EB] md:hidden"
+            >
+              <span
+                className={`h-px w-5 bg-current transition-all duration-300 ${
+                  mobileMenuOpen ? "translate-y-[3.5px] rotate-45" : ""
+                }`}
+              />
+              <span
+                className={`h-px w-5 bg-current transition-all duration-300 ${
+                  mobileMenuOpen ? "-translate-y-[3.5px] -rotate-45" : ""
+                }`}
+              />
+            </button>
           </div>
         </nav>
+
+        {/* Mobile Dropdown Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="border-t border-[#C8B28E]/20 bg-[#1B1714]/96 px-6 py-5 backdrop-blur-lg md:hidden">
+            <ul className="flex flex-col divide-y divide-white/10 text-[11px] font-light tracking-[0.26em] text-[#F5F1EB]/90 uppercase">
+              {[
+                { label: "The Journey", href: "#the-journey" },
+                { label: "Our Legacy", href: "#our-legacy" },
+                { label: "Visual Chronicles", href: "#visual-chronicles" },
+              ].map((item) => (
+                <li key={item.href}>
+                  <a
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block py-3.5 transition-colors hover:text-[#E6CFA8]"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </header>
+
+      <section
+        id="hero"
+        ref={heroRef}
+        aria-label="3D architectural hero showcase"
+        className="relative h-[100svh] min-h-[600px] w-full overflow-hidden bg-[#0B0907] text-[#F5F1EB] select-none"
+      >
 
       {/* Subtle Ambient Background Gradient */}
       <div
@@ -603,35 +486,32 @@ export default function Hero({
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,#17130E_0%,#0B0907_72%)]"
       />
 
-      {/* Pointer-Tilt Outer 3D Wrapper */}
+      {/* Three.js WebGL Continuous Scroll Stage */}
       <div
-        ref={stageTiltRef}
-        className="relative z-10 h-full w-full overflow-hidden will-change-transform"
-        style={{
-          perspective: "1600px",
-          transformStyle: "preserve-3d",
-        }}
+        ref={canvasWrapRef}
+        className="hero-frame relative z-10 h-full w-full overflow-hidden"
       >
-        {/* Scroll-Driven 3D Canvas Sequence Stage */}
-        <div
-          ref={canvasWrapRef}
-          className="hero-frame relative h-full w-full overflow-hidden"
-        >
-          <canvas
-            ref={canvasRef}
-            className="block h-full w-full brightness-[0.9] contrast-[1.04]"
-          />
+        <ThreeHeroCanvas
+          imagesRef={imagesRef}
+          targetFrameRef={targetFrameRef}
+          currentFrameRef={currentFrameRef}
+          totalFrames={totalFrames}
+          onActiveIndexChange={handleActiveIndexChange}
+        />
 
-          {/* Cinematic Dark Architectural Overlays */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B0907]/68 via-[#0B0907]/16 to-[#0B0907]/82"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_38%,rgba(11,9,7,0.58)_100%)]"
-          />
-        </div>
+        {/* Very Light Soft Black Overlay */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-black/10"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/18 via-transparent to-black/22"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_48%,rgba(0,0,0,0.14)_100%)]"
+        />
       </div>
 
       {/* Opening Editorial Heading Overlay (recedes on scroll so photographs dominate) */}
@@ -640,28 +520,36 @@ export default function Hero({
         className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center px-6 text-center sm:px-10 lg:px-16"
       >
         <div className="mx-auto flex w-full max-w-[1440px] flex-col items-center">
-          <p
-            data-hero-eyebrow
-            className="mb-5 text-[10px] font-light tracking-[0.36em] text-[#C8B28E] uppercase opacity-0 sm:mb-7 sm:text-[11px]"
+          {/* Gold MAHAL Royal Logo */}
+          <div
+            data-hero-logo
+            className="mb-5 will-change-transform opacity-0 sm:mb-7"
           >
-            Architectural Heritage &nbsp;&middot;&nbsp; 3D Study
-          </p>
+            <Image
+              src="/images/mahal-logo-silver.png"
+              alt="MAHAL royal crest logo"
+              width={420}
+              height={280}
+              priority
+              className="h-auto w-[155px] object-contain drop-shadow-[0_8px_28px_rgba(0,0,0,0.6)] sm:w-[240px] md:w-[285px] lg:w-[320px]"
+            />
+          </div>
 
-          <h1 className="font-serif text-[clamp(2.2rem,6.4vw,5.6rem)] font-light leading-[1.06] tracking-[0.08em] text-[#F5F1EB] uppercase">
+          <h1 className="font-serif text-[clamp(1.65rem,5.2vw,4.7rem)] font-light leading-[1.08] tracking-[0.06em] text-[#F5F1EB] uppercase [text-shadow:0_4px_26px_rgba(0,0,0,0.55)] sm:tracking-[0.07em]">
             <span className="block overflow-hidden py-0.5">
               <span
                 data-hero-line
                 className="block will-change-transform opacity-0"
               >
-                Where History
+                Where Royalty
               </span>
             </span>
             <span className="block overflow-hidden py-0.5">
               <span
                 data-hero-line
-                className="block italic font-light tracking-[0.06em] text-[#EFE6D8] will-change-transform opacity-0"
+                className="block italic font-light tracking-[0.05em] text-[#EFE6D8] will-change-transform opacity-0"
               >
-                Meets Eternity
+                Meets Timeless Beauty
               </span>
             </span>
           </h1>
@@ -669,73 +557,20 @@ export default function Hero({
           <div
             data-hero-rule
             aria-hidden="true"
-            className="my-6 h-px w-20 origin-center scale-x-0 bg-gradient-to-r from-transparent via-[#C8B28E]/90 to-transparent sm:my-8 sm:w-28"
+            className="my-5 h-px w-20 origin-center scale-x-0 bg-gradient-to-r from-transparent via-[#C8B28E]/90 to-transparent sm:my-7 sm:w-28"
           />
 
           <p
             data-hero-subtitle
-            className="max-w-xl text-[13px] font-light leading-relaxed tracking-[0.11em] text-[#E6DDD0]/88 opacity-0 sm:text-[15px] md:text-base"
+            className="max-w-xl text-[13px] font-light leading-relaxed tracking-[0.11em] text-[#F5F1EB]/92 opacity-0 [text-shadow:0_2px_18px_rgba(0,0,0,0.65)] sm:text-[15px] md:text-base"
           >
             Discover the timeless beauty of architectural heritage.
           </p>
         </div>
       </div>
+      </section>
 
-      {/* Bottom Minimal Continuous Sequence Progress Rail & Live Counter */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 mx-auto flex w-full max-w-[1440px] items-end justify-between gap-6 px-6 pb-7 sm:px-10 sm:pb-9 lg:px-16">
-        <div className="flex flex-1 flex-col gap-2.5">
-          <div className="flex items-center justify-between text-[9px] font-light tracking-[0.26em] text-[#F5F1EB]/55 uppercase sm:text-[10px]">
-            <div className="flex items-center gap-4 truncate">
-              <span className="truncate">
-                {activeFrame
-                  ? `${activeFrame.sequence} — ${activeFrame.folder}`
-                  : "Mahal Archive"}
-              </span>
-              {loadedRatio < 1 && (
-                <span className="hidden text-[#C8B28E]/65 tabular-nums md:inline">
-                  Buffering {Math.round(loadedRatio * 100)}%
-                </span>
-              )}
-            </div>
-            <span
-              ref={scrollHintRef}
-              data-hero-scroll
-              className="hidden text-[#C8B28E]/80 opacity-0 sm:inline"
-            >
-              Scroll to explore &darr;
-            </span>
-          </div>
-
-          {/* Segmented Rail Showing All 3 Continuous Sequences */}
-          <div className="relative h-px w-full overflow-hidden bg-white/15">
-            {segments.slice(1).map((seg) => (
-              <span
-                key={seg.folder}
-                aria-hidden="true"
-                className="absolute top-0 z-10 h-full w-px bg-[#0B0907]/85"
-                style={{ left: `${(seg.start / totalFrames) * 100}%` }}
-              />
-            ))}
-            <div
-              ref={progressBarRef}
-              className="h-full w-full origin-left bg-[#C8B28E]"
-            />
-          </div>
-        </div>
-
-        {/* Live Frame Counter (001 / 512) */}
-        <div
-          aria-live="polite"
-          aria-atomic="true"
-          className="shrink-0 font-mono text-xs tracking-[0.2em] text-[#F5F1EB]/95 tabular-nums sm:text-sm"
-        >
-          <span>{formatCounter(activeIndex + 1, totalFrames)}</span>
-          <span className="mx-1.5 text-[#C8B28E]/65">/</span>
-          <span className="text-[#F5F1EB]/45">
-            {formatCounter(totalFrames, totalFrames)}
-          </span>
-        </div>
-      </div>
-    </section>
+      <BookNowModal open={bookOpen} onClose={() => setBookOpen(false)} />
+    </>
   );
 }

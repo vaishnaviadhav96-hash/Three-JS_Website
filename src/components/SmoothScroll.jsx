@@ -9,7 +9,7 @@ gsap.registerPlugin(ScrollTrigger);
 
 /**
  * Global smooth scrolling powered by Lenis, synchronized with GSAP ScrollTrigger
- * on a single animation frame loop.
+ * and Three.js on a single animation frame loop.
  *
  * @param {{ children: React.ReactNode }} props
  */
@@ -24,13 +24,13 @@ export default function SmoothScroll({ children }) {
     }
 
     const lenis = new Lenis({
-      duration: 1.35,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      lerp: 0.06,
+      smoothWheel: true,
+      syncTouch: true,
+      wheelMultiplier: 0.8,
+      touchMultiplier: 1.15,
       orientation: "vertical",
       gestureOrientation: "vertical",
-      smoothWheel: true,
-      wheelMultiplier: 0.9,
-      touchMultiplier: 1.4,
       infinite: false,
     });
 
@@ -45,6 +45,7 @@ export default function SmoothScroll({ children }) {
     lenis.on("scroll", handleLenisScroll);
     gsap.ticker.add(tick);
     gsap.ticker.lagSmoothing(0);
+    ScrollTrigger.refresh();
 
     return () => {
       gsap.ticker.remove(tick);

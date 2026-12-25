@@ -21,9 +21,40 @@ body {
   overflow-x: clip;
 }
 
+/* Official Lenis smooth scrolling rules */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis:not(.lenis-autoToggle).lenis-stopped {
+  overflow: clip;
+}
+
+.lenis [data-lenis-prevent],
+.lenis [data-lenis-prevent-wheel],
+.lenis [data-lenis-prevent-touch] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
+}
+
 .hero-frame {
   transform-style: preserve-3d;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   will-change: transform, opacity, filter;
+}
+
+/* Dark mahogany autofill override for MAHAL booking inputs */
+.mahal-input:-webkit-autofill,
+.mahal-input:-webkit-autofill:hover,
+.mahal-input:-webkit-autofill:focus,
+.mahal-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #24170e inset !important;
+  -webkit-text-fill-color: #faf3e6 !important;
+  caret-color: #faf3e6;
+  transition: background-color 9999s ease-out 0s;
 }

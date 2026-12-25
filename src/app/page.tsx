@@ -1,4 +1,8 @@
 import Hero from "@/components/Hero";
+import TheJourney from "@/components/TheJourney";
+import OurStory from "@/components/OurStory";
+import VisualChronicles from "@/components/VisualChronicles";
+import Footer from "@/components/Footer";
 import {
   IMAGE_FOLDER_COUNTS,
   MAHAL_IMAGE_SEQUENCE,
@@ -18,6 +22,10 @@ export default function Home() {
         totalDiscovered={TOTAL_MAHAL_IMAGES}
         folderCount={folderCount}
       />
+      <TheJourney />
+      <OurStory />
+      <VisualChronicles />
+      <Footer />
     </main>
   );
 }
