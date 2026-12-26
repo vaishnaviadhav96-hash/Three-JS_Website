@@ -45,6 +45,23 @@ export default function Hero({
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Lock body scroll & close mobile side drawer on Escape
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileMenuOpen]);
+
   // Toggle warm smoked-obsidian navbar background as soon as user starts scrolling
   useEffect(() => {
     const handleScroll = () => {
@@ -448,30 +465,102 @@ export default function Hero({
             </button>
           </div>
         </nav>
-
-        {/* Mobile Dropdown Navigation Drawer */}
-        {mobileMenuOpen && (
-          <div className="border-t border-[#C8B28E]/20 bg-[#1B1714]/96 px-6 py-5 backdrop-blur-lg md:hidden">
-            <ul className="flex flex-col divide-y divide-white/10 text-[11px] font-light tracking-[0.26em] text-[#F5F1EB]/90 uppercase">
-              {[
-                { label: "The Journey", href: "#the-journey" },
-                { label: "Our Legacy", href: "#our-legacy" },
-                { label: "Visual Chronicles", href: "#visual-chronicles" },
-              ].map((item) => (
-                <li key={item.href}>
-                  <a
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="block py-3.5 transition-colors hover:text-[#E6CFA8]"
-                  >
-                    {item.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </header>
+
+      {/* Mobile Right-Side Slide-In Navigation Drawer (Mobile Only) */}
+      <div
+        aria-hidden={!mobileMenuOpen}
+        onClick={() => setMobileMenuOpen(false)}
+        className={`fixed inset-0 z-[90] bg-black/65 backdrop-blur-sm transition-opacity duration-400 md:hidden ${
+          mobileMenuOpen
+            ? "pointer-events-auto opacity-100"
+            : "pointer-events-none opacity-0"
+        }`}
+      />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Mobile navigation menu"
+        data-lenis-prevent
+        className={`fixed inset-y-0 right-0 z-[100] flex h-[100svh] w-[78%] max-w-[320px] flex-col justify-between border-l border-[#C8B28E]/30 bg-[radial-gradient(ellipse_at_top_right,#2B2017_0%,#16110D_65%,#0E0A07_100%)] p-6 shadow-[-16px_0_48px_rgba(0,0,0,0.65)] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:hidden ${
+          mobileMenuOpen ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
+        <div>
+          {/* Drawer Header: Crest Logo + Close Button */}
+          <div className="flex items-center justify-between pb-5">
+            <a
+              href="#hero"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="MAHAL Home"
+              className="inline-flex items-center"
+            >
+              <Image
+                src="/images/mahal-logo-silver.png"
+                alt="MAHAL crest"
+                width={64}
+                height={42}
+                className="h-9 w-auto object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]"
+              />
+            </a>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close navigation menu"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#C8B28E]/40 text-xl text-[#E6CFA8] transition-colors hover:bg-[#C8B28E]/15 hover:text-[#F5F1EB]"
+            >
+              &times;
+            </button>
+          </div>
+
+          {/* Gold Diamond Divider */}
+          <div aria-hidden="true" className="mb-6 flex items-center gap-2.5">
+            <span className="h-px flex-1 bg-[#C8B28E]/35" />
+            <span className="h-1.5 w-1.5 rotate-45 border border-[#C8B28E]/75" />
+            <span className="h-px flex-1 bg-[#C8B28E]/35" />
+          </div>
+
+          {/* Navigation Links */}
+          <ul className="flex flex-col divide-y divide-white/10 text-[12px] font-light tracking-[0.24em] text-[#F5F1EB]/92 uppercase">
+            {[
+              { label: "The Journey", href: "#the-journey" },
+              { label: "Our Legacy", href: "#our-legacy" },
+              { label: "Visual Chronicles", href: "#visual-chronicles" },
+            ].map((item) => (
+              <li key={item.href}>
+                <a
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center justify-between py-4 transition-colors hover:text-[#E6CFA8]"
+                >
+                  <span>{item.label}</span>
+                  <span aria-hidden="true" className="text-[11px] text-[#C8B28E]/75">
+                    &#8594;
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Drawer Footer CTA */}
+        <div className="pt-6">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setBookOpen(true);
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-full border border-[#C8B28E]/75 bg-[#3B3022]/65 px-6 py-3 text-[10.5px] font-light tracking-[0.24em] text-[#E6CFA8] uppercase transition-all duration-300 hover:bg-[#C8B28E]/25 hover:text-[#F5F1EB]"
+          >
+            <span>Book Now</span>
+            <span aria-hidden="true">&#10022;</span>
+          </button>
+          <p className="mt-4 text-center font-serif text-xs italic tracking-[0.04em] text-[#C8B28E]/70">
+            Where Royalty Meets Timeless Beauty
+          </p>
+        </div>
+      </aside>
 
       <section
         id="hero"

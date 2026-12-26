@@ -85,7 +85,8 @@ function LuxurySelect({
       {isOpen && (
         <ul
           role="listbox"
-          className={`absolute inset-x-0 z-[60] overflow-hidden rounded-[8px] border border-[#DFB868]/85 bg-[#160E08] py-1.5 shadow-[0_18px_42px_rgba(0,0,0,0.85)] ${
+          data-lenis-prevent
+          className={`absolute inset-x-0 z-[60] max-h-48 overflow-y-auto rounded-[8px] border border-[#DFB868]/85 bg-[#160E08] py-1.5 shadow-[0_18px_42px_rgba(0,0,0,0.85)] sm:max-h-none sm:overflow-hidden ${
             openUp ? "bottom-full mb-2" : "top-full mt-2"
           }`}
         >
@@ -217,18 +218,19 @@ export default function BookNowModal({ open, onClose }) {
       role="dialog"
       aria-modal="true"
       aria-label="Book Now reservation form"
+      data-lenis-prevent
       onClick={handleClose}
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md sm:p-6"
+      className="fixed inset-0 z-[120] flex items-center justify-center overflow-hidden overscroll-contain bg-black/80 p-4 backdrop-blur-md sm:p-6"
     >
       <div
         ref={cardRef}
         onClick={(event) => event.stopPropagation()}
-        className="relative max-h-[92svh] w-full max-w-[520px] overflow-y-auto overflow-x-visible rounded-[14px] border border-[#D4AA56]/75 bg-[radial-gradient(ellipse_at_50%_0%,#382213_0%,#1D120A_60%,#130B06_100%)] p-6 text-[#FAF3E6] shadow-[0_28px_80px_rgba(0,0,0,0.75)] sm:overflow-visible sm:p-9"
+        className="relative w-full max-w-[520px] rounded-[14px] border border-[#D4AA56]/75 bg-[radial-gradient(ellipse_at_50%_0%,#382213_0%,#1D120A_60%,#130B06_100%)] text-[#FAF3E6] shadow-[0_28px_80px_rgba(0,0,0,0.75)]"
       >
         {/* Subtle inner hairline border */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-[7px] rounded-[9px] border border-[#C9A052]/25"
+          className="pointer-events-none absolute inset-[7px] z-20 rounded-[9px] border border-[#C9A052]/25"
         />
 
         {/* Close Button */}
@@ -236,13 +238,18 @@ export default function BookNowModal({ open, onClose }) {
           type="button"
           onClick={handleClose}
           aria-label="Close booking form"
-          className="absolute top-4 right-5 z-20 flex h-8 w-8 items-center justify-center rounded-full text-xl text-[#E6C57E]/80 transition-colors hover:bg-[#C9A052]/15 hover:text-[#FAF3E6]"
+          className="absolute top-4 right-5 z-30 flex h-8 w-8 items-center justify-center rounded-full bg-[#1D120A]/70 text-xl text-[#E6C57E]/80 transition-colors hover:bg-[#C9A052]/15 hover:text-[#FAF3E6] sm:bg-transparent"
         >
           &times;
         </button>
 
-        {/* Header */}
-        <div className="relative z-10 mb-6 flex flex-col items-center text-center">
+        {/* Scrollable Content Wrapper (Mobile Scrolling Only; Unclipped on Desktop) */}
+        <div
+          data-lenis-prevent
+          className="relative z-10 max-h-[86svh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-6 pb-8 [-webkit-overflow-scrolling:touch] sm:max-h-none sm:overflow-visible sm:p-9"
+        >
+          {/* Header */}
+          <div className="relative z-10 mb-5 flex flex-col items-center text-center sm:mb-6">
           <Image
             src="/images/mahal-logo-silver.png"
             alt="MAHAL crest"
@@ -336,7 +343,7 @@ export default function BookNowModal({ open, onClose }) {
                 openDropdown === "guests" ? "z-50" : "z-20"
               }`}
             >
-              <label className="block">
+              <label className="block min-w-0">
                 <span className="mb-1.5 block text-[10px] font-medium tracking-[0.22em] text-[#D9B982] uppercase">
                   Preferred Date
                 </span>
@@ -346,7 +353,7 @@ export default function BookNowModal({ open, onClose }) {
                   required
                   value={form.date}
                   onChange={handleChange}
-                  className={`${inputClass} [color-scheme:dark]`}
+                  className={`${inputClass} min-h-[44px] min-w-0 max-w-full [color-scheme:dark]`}
                 />
               </label>
 
@@ -388,6 +395,7 @@ export default function BookNowModal({ open, onClose }) {
             </div>
           </form>
         )}
+        </div>
       </div>
     </div>
   );
