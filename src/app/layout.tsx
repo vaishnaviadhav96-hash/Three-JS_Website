@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Inter } from "next/font/google";
+import Preloader from "@/components/Preloader";
 import SmoothScroll from "@/components/SmoothScroll";
 import "./globals.css";
 
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${cormorant.variable} ${inter.variable} antialiased`}
     >
       <body className="min-h-screen overflow-x-clip bg-[#0C0A08] font-sans text-[#F5F1EB] selection:bg-[#C8B28E]/30 selection:text-[#F5F1EB]">
+        <Preloader />
         <SmoothScroll>{children}</SmoothScroll>
       </body>
     </html>
